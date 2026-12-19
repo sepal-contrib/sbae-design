@@ -592,3 +592,26 @@ def test_current_raster_display_survives_a_vanished_file(tmp_path):
     )
 
     assert "gone.tif" in _html_text(rc)
+
+
+def test_run_calculation_reports_stratum_emptied_by_filter():
+    st = AppState()
+    st.area_data.value = pd.DataFrame(
+        {
+            "map_code": [1, 2],
+            "map_area": [600000.0, 400000.0],
+            "map_edited_class": ["Forest", "NonForest"],
+        }
+    )
+    rows = (
+        [(1, 1, "a")] * 45 + [(1, 2, "a")] * 5 + [(2, 1, "b")] * 10 + [(2, 2, "b")] * 40
+    )
+    st.analysis_reference_df.value = pd.DataFrame(rows, columns=["mapc", "refc", "grp"])
+    st.analysis_column_mapping.value = {"map": "mapc", "ref": "refc"}
+    st.analysis_area_source.value = "design"
+    st.analysis_filter.value = {"column": "grp", "include_values": ["a"]}
+
+    analysis_tab.run_calculation(st, None)
+
+    assert st.analysis_results.value is None
+    assert any("after the filter" in e for e in st.error_messages.value)
