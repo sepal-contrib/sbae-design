@@ -61,6 +61,7 @@ def load_example_analysis_data(state) -> None:
     except Exception as e:  # pragma: no cover - defensive
         state.add_error(msg("analysis.error.example_failed", error=e))
         return
+    state.analysis_map_tables.value = None
     state.analysis_reference_df.value = ref_df
     state.analysis_reference_name.value = _EXAMPLE_REFERENCE_CSV.name
     state.analysis_area_df.value = area_df
@@ -97,13 +98,13 @@ def guess_column_mapping(columns: list) -> dict:
 def derive_map_source(state, sbae_map=None):
     """Sample the classification raster for the "map" area source.
 
-    Fills ``map_code`` on the reference table by sampling the raster at each
-    point, computes the per-class area table, derives class colors when the
-    design step didn't (standalone mode), and renders the raster on
-    ``sbae_map``. Mutates ``analysis_reference_df`` / ``analysis_area_df`` /
-    ``analysis_column_mapping`` in place. Errors are surfaced via
-    ``state.add_error`` and never raised. Returns the dropped-point count, or
-    ``None`` when there is nothing to derive.
+    Fills ``map_code`` on a copy of the reference table by sampling the raster
+    at each point, computes the per-class area table, derives class colors when
+    the design step didn't (standalone mode), and renders the raster on
+    ``sbae_map``. The two tables go to ``analysis_map_tables``; the loaded ones
+    are left alone, so each Calculate starts from every loaded point. Errors are
+    surfaced via ``state.add_error`` and never raised. Returns the dropped-point
+    count, or ``None`` when there is nothing to derive.
 
     Called from the Calculate action (``run_calculation``), off the UI thread,
     so it may block on raster I/O and call the map methods directly.
@@ -125,11 +126,7 @@ def derive_map_source(state, sbae_map=None):
         state.add_error(msg("analysis.error.classification_failed", error=e))
         return None
 
-    mapping = dict(state.analysis_column_mapping.value or {})
-    mapping["map"] = "map_code"
-    state.analysis_column_mapping.value = mapping
-    state.analysis_area_df.value = area_df
-    state.analysis_reference_df.value = ref_out
+    state.analysis_map_tables.value = {"reference": ref_out, "area": area_df}
 
     # Standalone mode never runs the design-step upload that populates
     # class_colors, so it's empty here -- without this, add_raster falls
@@ -151,7 +148,7 @@ def derive_map_source(state, sbae_map=None):
                 class_colors=state.class_colors.value or {},
             )
             # Reference points are drawn by the panel's render thread (from
-            # analysis_reference_df, for every source) on their own layer.
+            # analysis_reference_used, for every source) on their own layer.
         except Exception as e:  # results are valid; only the map layer failed
             state.add_error(msg("analysis.error.raster_render_failed", error=e))
     return dropped
@@ -166,8 +163,11 @@ def run_calculation(state, sbae_map=None):
     ``state.add_error`` and leave the dashboard blank. Runs off the UI thread
     (the map source samples a raster), so callers wrap it in ``to_thread``.
     """
-    if state.analysis_area_source.value == "map":
-        derive_map_source(state, sbae_map)
+    if (
+        state.analysis_area_source.value == "map"
+        and derive_map_source(state, sbae_map) is None
+    ):
+        state.analysis_map_tables.value = None  # not the previous raster's tables
 
     if not AnalysisService.is_ready(state):
         state.set_analysis_results(None)
@@ -291,6 +291,7 @@ def AnalysisPanel(sbae_map=None, theme_state=None):
             read_result.value is not None
         ):
             df = read_result.value
+            app_state.analysis_map_tables.value = None
             app_state.analysis_reference_df.value = df
             if ref_path.value:
                 app_state.analysis_reference_name.value = Path(ref_path.value).name
@@ -306,6 +307,7 @@ def AnalysisPanel(sbae_map=None, theme_state=None):
     def clear_reference():
         """Clear the loaded reference table (mirrors the design 'clear file')."""
         ref_path.set(None)
+        app_state.analysis_map_tables.value = None
         app_state.analysis_reference_df.value = pd.DataFrame()
         app_state.analysis_reference_name.value = ""
         app_state.analysis_column_mapping.value = {}
@@ -336,7 +338,7 @@ def AnalysisPanel(sbae_map=None, theme_state=None):
     async def render_reference_points_worker():
         if sbae_map is None:
             return None
-        df = app_state.analysis_reference_df.value
+        df = app_state.analysis_reference_used
         mapping = app_state.analysis_column_mapping.value or {}
         x, y = mapping.get("x"), mapping.get("y")
         if (
@@ -372,7 +374,7 @@ def AnalysisPanel(sbae_map=None, theme_state=None):
     solara.lab.use_task(
         render_reference_points_worker,
         dependencies=[
-            app_state.analysis_reference_df.value,
+            app_state.analysis_reference_used,
             _mapping_now.get("x"),
             _mapping_now.get("y"),
         ],

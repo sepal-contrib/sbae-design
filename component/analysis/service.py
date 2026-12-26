@@ -31,6 +31,11 @@ class AnalysisService:
     def create_inputs_from_state(app_state) -> AnalysisInputs:
         mapping = dict(app_state.analysis_column_mapping.value or {})
         raw_ref = app_state.analysis_reference_df.value
+        map_tables = {}
+        if app_state.analysis_area_source.value == "map":
+            map_tables = app_state.analysis_map_tables.value or {}
+            raw_ref = map_tables.get("reference", raw_ref)
+            mapping["map"] = "map_code"  # sampled from the raster
         ref = (
             standardize_reference(raw_ref, mapping)
             if raw_ref is not None and not raw_ref.empty
@@ -46,7 +51,7 @@ class AnalysisService:
             )
         elif app_state.analysis_area_source.value == "map":
             # raster-derived area table is already canonical map_code / map_area
-            raw_area = app_state.analysis_area_df.value
+            raw_area = map_tables.get("area")
             area = raw_area.copy() if raw_area is not None else pd.DataFrame()
         else:
             # design side already yields map_code / map_area
@@ -81,10 +86,10 @@ class AnalysisService:
         The Analysis tab computes results only on an explicit Calculate and
         stores this signature alongside them; when the live inputs no longer
         produce the same signature, the shown dashboard is stale and hidden
-        until the user recalculates. Uses table shapes + names (not full
-        content) to stay cheap while still changing whenever a table is
-        loaded/cleared/replaced or the map derivation adds a ``map_code``
-        column.
+        until the user recalculates. The area tables are compared by content: a
+        corrected CSV, or another map with the same classes, keeps its name and
+        shape. They have one row per class, so this stays cheap. The reference
+        table goes by name + shape, since replacing it clears the results.
         """
         import json
 
@@ -92,6 +97,16 @@ class AnalysisService:
             if df is None or getattr(df, "empty", True):
                 return (0, 0)
             return (int(df.shape[0]), int(df.shape[1]))
+
+        def _content(df, columns=None):
+            if df is None or getattr(df, "empty", True):
+                return ()
+            # Without the class names: renaming a class doesn't change the result.
+            df = df if columns is None else df[columns]
+            return (
+                tuple(map(str, df.columns)),
+                pd.util.hash_pandas_object(df).to_numpy().tobytes(),
+            )
 
         mapping = app_state.analysis_column_mapping.value or {}
         filt = app_state.analysis_filter.value
@@ -104,8 +119,8 @@ class AnalysisService:
             app_state.analysis_reference_name.value,
             _shape(app_state.analysis_reference_df.value),
             app_state.analysis_area_name.value,
-            _shape(app_state.analysis_area_df.value),
-            _shape(app_state.area_data.value),
+            _content(app_state.analysis_area_df.value),
+            _content(app_state.area_data.value, ["map_code", "map_area"]),
             app_state.analysis_classification_path.value,
         )
 
