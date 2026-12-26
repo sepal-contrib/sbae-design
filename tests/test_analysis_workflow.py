@@ -126,10 +126,10 @@ def test_standalone_map_analysis_end_to_end(tmp_path):
     assert dropped == 0
 
     st = AppState()
-    st.analysis_reference_df.value = ref_out
-    st.analysis_area_df.value = area_df
+    st.analysis_reference_df.value = ref
+    st.analysis_map_tables.value = {"reference": ref_out, "area": area_df}
     st.analysis_area_source.value = "map"
-    st.analysis_column_mapping.value = {**mapping, "map": "map_code"}
+    st.analysis_column_mapping.value = mapping
     st.analysis_confidence_level.value = 95.0
     results = AnalysisService.analyze_from_state(st)
     assert results.success

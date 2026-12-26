@@ -93,6 +93,10 @@ class AppState:
         self.analysis_classification_path = solara.reactive(
             None
         )  # raster path for "map" source
+        # What Calculate derives from that raster: {"reference": the rows inside
+        # it with their sampled map_code, "area": its per-class areas}. Kept apart
+        # so the loaded tables survive a change of raster or of area source.
+        self.analysis_map_tables = solara.reactive(None)
         self.analysis_column_mapping = solara.reactive({})
         self.analysis_filter = solara.reactive(None)
         self.analysis_confidence_level = solara.reactive(95.0)
@@ -592,6 +596,7 @@ class AppState:
         self.analysis_area_source.value = "design"
         self.analysis_area_df.value = pd.DataFrame()
         self.analysis_classification_path.value = None
+        self.analysis_map_tables.value = None
         self.analysis_column_mapping.value = {}
         self.analysis_filter.value = None
         self.analysis_confidence_level.value = 95.0
@@ -601,6 +606,17 @@ class AppState:
         self.analysis_status.value = ""
         self.analysis_reference_name.value = ""
         self.analysis_area_name.value = ""
+
+    @property
+    def analysis_reference_used(self) -> pd.DataFrame:
+        """The reference rows behind the results of the selected area source.
+
+        The loaded table, except for the "map" source once Calculate has sampled
+        the raster: then only the rows inside it, with their ``map_code``.
+        """
+        if self.analysis_area_source.value == "map" and self.analysis_map_tables.value:
+            return self.analysis_map_tables.value["reference"]
+        return self.analysis_reference_df.value
 
     def export_confusion_matrix_csv(self) -> str:
         """Confusion matrix as CSV (class codes as row/col headers)."""
@@ -627,8 +643,8 @@ class AppState:
         return pd.DataFrame(results["accuracy_rows"]).to_csv(index=False)
 
     def export_reference_csv(self) -> str:
-        """The uploaded reference/validation table as CSV (input echo)."""
-        df = self.analysis_reference_df.value
+        """The reference/validation table used by the analysis as CSV."""
+        df = self.analysis_reference_used
         if df is None or df.empty:
             return ""
         return df.to_csv(index=False)
