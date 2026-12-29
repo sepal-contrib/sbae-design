@@ -1,3 +1,9 @@
+## 2.1.3 (2026-12-29)
+
+### Fix
+
+- **analysis**: keep the loaded tables when calculating from a raster
+
 ## 2.1.2 (2026-12-22)
 
 ### Fix
