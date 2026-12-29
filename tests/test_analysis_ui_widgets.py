@@ -325,9 +325,9 @@ def test_derive_map_source_renders_raster_layer(tmp_path):
     # derive it from the raster (one entry per class present in the raster).
     assert call["class_colors"], "class_colors must not be empty (near-black map)"
     assert set(call["class_colors"]) == {1, 2, 3, 4}
-    # map_code filled on the reference + mapping updated to the derived column
-    assert st.analysis_column_mapping.value["map"] == "map_code"
-    assert st.analysis_reference_df.value["map_code"].tolist() == [1, 4]
+    # map_code filled on the derived reference, not on the loaded one
+    assert st.analysis_map_tables.value["reference"]["map_code"].tolist() == [1, 4]
+    assert "map_code" not in st.analysis_reference_df.value.columns
     # Reference points are drawn by the AnalysisPanel's render thread (on their
     # own "ref_pts" layer), not by the derivation.
     assert fake_map.sample_points_calls == []
@@ -348,7 +348,7 @@ def test_derive_map_source_without_sbae_map(tmp_path):
     dropped = analysis_tab.derive_map_source(st, None)  # sbae_map=None
 
     assert dropped == 0
-    assert st.analysis_reference_df.value["map_code"].tolist() == [1, 4]
+    assert st.analysis_map_tables.value["reference"]["map_code"].tolist() == [1, 4]
     assert not st.error_messages.value
 
 
