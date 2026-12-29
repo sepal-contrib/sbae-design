@@ -1,3 +1,16 @@
+## 2.1.3 (2026-12-29)
+
+### Fix
+
+- **analysis**: keep the loaded tables when calculating from a raster
+
+## 2.1.2 (2026-12-22)
+
+### Fix
+
+- **analysis**: store the example strata areas in m², not pixel counts
+- **analysis**: validate strata against the filtered reference
+
 ## 2.1.1 (2026-12-08)
 
 ### Fix

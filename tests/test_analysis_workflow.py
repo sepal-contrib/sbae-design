@@ -1,5 +1,7 @@
 """Import/smoke + end-to-end wiring tests for the analysis UI and workflow."""
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import rasterio
@@ -9,11 +11,15 @@ from rasterio.transform import from_origin
 from component.analysis.service import AnalysisService
 from component.model.state_manager import AppState
 from component.scripts.accuracy import derive_from_classification
+from component.scripts.geospatial import compute_area_from_raster
 from component.widget.analysis_tab import (
+    _EXAMPLE_AREA_CSV,
     AnalysisPanel,
     guess_column_mapping,
     load_example_analysis_data,
 )
+
+_EXAMPLE_MAP = Path(__file__).parent / "data" / "aa_test_congo.tif"
 
 
 def _write(path, data):
@@ -90,6 +96,18 @@ def test_load_example_analysis_data_runs_analysis():
     assert np.isclose(total_area, res.total_area)
 
 
+def test_example_area_csv_matches_example_map_area():
+    """The example strata are the example map's class areas in m², not pixels."""
+    example = pd.read_csv(_EXAMPLE_AREA_CSV).set_index("map_code")["map_area"]
+    expected = compute_area_from_raster(str(_EXAMPLE_MAP)).set_index("map_code")
+    expected = expected["map_area"]
+
+    assert example.index.tolist() == expected.index.tolist()
+    # the CSV stores whole m², so each class is within 0.5 m² of the raster
+    np.testing.assert_allclose(example.to_numpy(), expected.to_numpy(), atol=0.5)
+    assert abs(example.sum() - expected.sum()) <= 0.5 * len(expected)
+
+
 def test_standalone_map_analysis_end_to_end(tmp_path):
     data = np.array(
         [[1, 1, 2, 2], [1, 1, 2, 2], [3, 3, 4, 4], [3, 3, 4, 4]], dtype=np.uint8
@@ -108,10 +126,10 @@ def test_standalone_map_analysis_end_to_end(tmp_path):
     assert dropped == 0
 
     st = AppState()
-    st.analysis_reference_df.value = ref_out
-    st.analysis_area_df.value = area_df
+    st.analysis_reference_df.value = ref
+    st.analysis_map_tables.value = {"reference": ref_out, "area": area_df}
     st.analysis_area_source.value = "map"
-    st.analysis_column_mapping.value = {**mapping, "map": "map_code"}
+    st.analysis_column_mapping.value = mapping
     st.analysis_confidence_level.value = 95.0
     results = AnalysisService.analyze_from_state(st)
     assert results.success

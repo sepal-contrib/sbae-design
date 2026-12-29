@@ -19,6 +19,11 @@ from component.widget.sample_configuration import (
     apply_sample_design_workflow,
 )
 
+try:
+    from solara.components.markdown import MarkdownWidget
+except ImportError:  # solara < 1.69 renders Markdown as a VuetifyTemplate
+    MarkdownWidget = None
+
 
 def test_sample_design_workflow_defaults_to_aa_design():
     state = AppState()
@@ -92,8 +97,10 @@ def test_aa_design_description_visible_before_data():
 
     _, rc = solara.render(SampleDesignWorkflowSelector(), handle_error=False)
 
-    templates = rc.find(VuetifyTemplate).widgets
-    assert any("Olofsson" in (getattr(w, "template", "") or "") for w in templates)
+    texts = [getattr(w, "template", "") or "" for w in rc.find(VuetifyTemplate).widgets]
+    if MarkdownWidget is not None:
+        texts += [w.html for w in rc.find(MarkdownWidget).widgets]
+    assert any("Olofsson" in text for text in texts)
 
 
 def test_allocation_preview_shows_only_samples():

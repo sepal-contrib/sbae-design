@@ -64,6 +64,10 @@ class StratifiedEstimationStrategy(AnalysisStrategy):
         if errors:
             return errors
 
+        # analyze() estimates from the filtered rows, so the class checks below
+        # must see the same rows.
+        ref = apply_filter(ref, inputs.filter_spec)
+        filtered = len(ref) < len(inputs.reference_df)
         ref_map_classes = set(ref["map_code"].dropna().unique().tolist())
         area_classes = set(area["map_code"].dropna().unique().tolist())
         missing = sorted(ref_map_classes - area_classes)
@@ -78,9 +82,10 @@ class StratifiedEstimationStrategy(AnalysisStrategy):
         # Fail explicitly instead of reporting a misleading success.
         area_without_ref = sorted(area_classes - ref_map_classes)
         if area_without_ref:
+            left = " left after the filter" if filtered else ""
             errors.append(
-                "Map class(es) in the area file have no reference samples, so their "
-                f"stratum weight cannot be estimated: {area_without_ref}"
+                f"Map class(es) in the area file have no reference samples{left}, "
+                f"so their stratum weight cannot be estimated: {area_without_ref}"
             )
         return errors
 

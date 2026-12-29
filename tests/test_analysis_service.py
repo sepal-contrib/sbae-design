@@ -47,17 +47,18 @@ def test_not_ready_when_no_reference():
     assert AnalysisService.get_validation_errors(st)
 
 
-def test_create_inputs_map_source_uses_area_df():
+def test_create_inputs_map_source_uses_the_derived_tables():
     from component.model.state_manager import AppState
 
     st = AppState()
-    st.analysis_reference_df.value = pd.DataFrame(
-        {"map_code": [1, 2], "ref_code": [1, 1]}
-    )
-    st.analysis_column_mapping.value = {"map": "map_code", "ref": "ref_code"}
-    st.analysis_area_df.value = pd.DataFrame(
-        {"map_code": [1, 2], "map_area": [100.0, 50.0]}
-    )
+    loaded = pd.DataFrame({"mapc": [2, 2], "ref_code": [1, 1]})
+    st.analysis_reference_df.value = loaded
+    st.analysis_column_mapping.value = {"map": "mapc", "ref": "ref_code"}
+    st.analysis_map_tables.value = {
+        "reference": loaded.assign(map_code=[1, 2]),
+        "area": pd.DataFrame({"map_code": [1, 2], "map_area": [100.0, 50.0]}),
+    }
     st.analysis_area_source.value = "map"
     inputs = AnalysisService.create_inputs_from_state(st)
     assert list(inputs.area_data["map_area"]) == [100.0, 50.0]
+    assert list(inputs.reference_df["map_code"]) == [1, 2]

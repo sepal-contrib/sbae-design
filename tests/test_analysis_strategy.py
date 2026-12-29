@@ -97,3 +97,50 @@ def test_analyze_applies_filter():
     # after filtering out the (2,1) cell, class 2 has only correct samples
     acc = {a.map_code: a for a in res.accuracy_rows}
     assert np.isclose(acc[2].users_accuracy, 1.0)
+
+
+def _grouped_reference():
+    # Every class-2 sample sits in group "b".
+    rows = (
+        [(1, 1, "a")] * 45 + [(1, 2, "a")] * 5 + [(2, 1, "b")] * 10 + [(2, 2, "b")] * 40
+    )
+    ref = pd.DataFrame(rows, columns=["map_code", "ref_code", "grp"])
+    ref["area"] = 1.0
+    return ref
+
+
+def test_analyze_errors_when_filter_leaves_a_stratum_without_samples():
+    # Keeping group "a" leaves class 2 with area but no samples: its weight
+    # must not be silently dropped (estimates summing to 60 of 100).
+    s = StratifiedEstimationStrategy()
+    inputs = _inputs(
+        reference_df=_grouped_reference(),
+        filter_spec={"column": "grp", "include_values": ["a"]},
+    )
+    assert s.is_ready(inputs) is False
+    res = s.analyze(inputs)
+    assert res.success is False
+    assert "no reference samples left after the filter" in res.error_message
+    assert "[2]" in res.error_message
+
+
+def test_class_only_in_filtered_out_rows_does_not_block_analysis():
+    # Class 3 has no area, but all its samples are filtered out, so the
+    # filtered reference matches the area file.
+    ref = pd.concat(
+        [
+            _grouped_reference().assign(grp="a"),
+            pd.DataFrame(
+                {"map_code": [3], "ref_code": [3], "grp": ["b"], "area": [1.0]}
+            ),
+        ],
+        ignore_index=True,
+    )
+    s = StratifiedEstimationStrategy()
+    res = s.analyze(
+        _inputs(
+            reference_df=ref, filter_spec={"column": "grp", "include_values": ["a"]}
+        )
+    )
+    assert res.success is True
+    assert np.isclose(sum(c.area_estimate for c in res.class_estimates), 100.0)
