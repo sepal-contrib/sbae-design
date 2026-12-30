@@ -49,6 +49,36 @@ def test_standardize_area_renames():
     assert out["map_area"].tolist() == [60.0, 40.0]
 
 
+def test_standardize_reference_mapped_column_wins_over_a_canonical_name():
+    df = _ref_2x2().assign(map_code=9, ref_code=8, area=7.0, plot=2.0)
+    out = standardize_reference(
+        df, {"map": "mapclass", "ref": "refclass", "sample_area": "plot"}
+    )
+    assert out.columns.is_unique
+    assert out["map_code"].tolist() == df["mapclass"].tolist()
+    assert out["ref_code"].tolist() == df["refclass"].tolist()
+    assert (out["area"] == 2.0).all()
+
+
+def test_standardize_reference_reads_swapped_and_shared_columns():
+    df = pd.DataFrame({"map_code": [1, 2], "ref_code": [3, 4]})
+    swapped = standardize_reference(df, {"map": "ref_code", "ref": "map_code"})
+    assert swapped["map_code"].tolist() == [3, 4]
+    assert swapped["ref_code"].tolist() == [1, 2]
+
+    shared = standardize_reference(df, {"map": "ref_code", "ref": "ref_code"})
+    assert shared["map_code"].tolist() == [3, 4]
+    assert shared["ref_code"].tolist() == [3, 4]
+
+
+def test_standardize_area_mapped_column_wins_over_a_canonical_name():
+    df = _area_2x2().assign(map_code=9, map_area=1.0)
+    out = standardize_area(df, {"area_class": "code", "area_value": "areapx"})
+    assert out.columns.is_unique
+    assert out["map_code"].tolist() == [1, 2]
+    assert out["map_area"].tolist() == [60.0, 40.0]
+
+
 def test_apply_filter_subsets_and_none_passthrough():
     df = _ref_2x2().assign(strata="a")
     df.loc[:9, "strata"] = "b"

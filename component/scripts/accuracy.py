@@ -17,25 +17,33 @@ import numpy as np
 import pandas as pd
 
 
+def _with_canonical_columns(df: pd.DataFrame, sources: dict) -> pd.DataFrame:
+    """Copy each mapped column to its canonical name, replacing one already there.
+
+    Not a rename: a file can hold a ``map_code`` column and map another one to
+    that role, which would leave two columns with the same name.
+    """
+    return df.assign(
+        **{name: df[col] for name, col in sources.items() if col in df.columns}
+    )
+
+
 def standardize_reference(df: pd.DataFrame, mapping: dict) -> pd.DataFrame:
-    """Rename user columns to canonical map_code/ref_code/area (+ optional x/y).
+    """Add the canonical map_code/ref_code/area (+ optional x/y) columns.
 
     Other columns are preserved (e.g. a filter column). If no sample-area column
     is mapped, every sample gets area = 1.0.
     """
-    out = df.copy()
-    renames = {}
-    if mapping.get("map"):
-        renames[mapping["map"]] = "map_code"
-    if mapping.get("ref"):
-        renames[mapping["ref"]] = "ref_code"
-    if mapping.get("x") and mapping["x"] in out.columns:
-        renames[mapping["x"]] = "x"
-    if mapping.get("y") and mapping["y"] in out.columns:
-        renames[mapping["y"]] = "y"
-    if mapping.get("sample_area") and mapping["sample_area"] in out.columns:
-        renames[mapping["sample_area"]] = "area"
-    out = out.rename(columns=renames)
+    out = _with_canonical_columns(
+        df,
+        {
+            "map_code": mapping.get("map"),
+            "ref_code": mapping.get("ref"),
+            "x": mapping.get("x"),
+            "y": mapping.get("y"),
+            "area": mapping.get("sample_area"),
+        },
+    )
     if "area" not in out.columns:
         out["area"] = 1.0
     out["area"] = pd.to_numeric(out["area"], errors="coerce").fillna(0.0)
@@ -43,13 +51,14 @@ def standardize_reference(df: pd.DataFrame, mapping: dict) -> pd.DataFrame:
 
 
 def standardize_area(df: pd.DataFrame, mapping: dict) -> pd.DataFrame:
-    """Rename the area/strata file to canonical map_code/map_area."""
-    out = df.rename(
-        columns={
-            mapping.get("area_class", "map_code"): "map_code",
-            mapping.get("area_value", "map_area"): "map_area",
-        }
-    ).copy()
+    """Add the canonical map_code/map_area columns to the area/strata file."""
+    out = _with_canonical_columns(
+        df,
+        {
+            "map_code": mapping.get("area_class"),
+            "map_area": mapping.get("area_value"),
+        },
+    )
     out["map_area"] = pd.to_numeric(out["map_area"], errors="coerce")
     return out
 

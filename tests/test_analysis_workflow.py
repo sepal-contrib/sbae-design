@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 import rasterio
 from pyproj import Geod
 from rasterio.transform import from_origin
@@ -44,6 +45,34 @@ def test_guess_column_mapping_matches_common_headers():
     assert m["ref"] == "ReferenceClass"
     assert m["x"] == "location_x"
     assert m["y"] == "location_y"
+
+
+@pytest.mark.parametrize(
+    ("cols", "x", "y"),
+    [
+        # Collect Earth Online sample export
+        (
+            ["plotid", "lon", "lat", "collection_time", "analysis_duration"],
+            "lon",
+            "lat",
+        ),
+        (["index", "country", "longitude", "latitude"], "longitude", "latitude"),
+        (["plate", "elongation", "POINT_X", "POINT_Y"], "POINT_X", "POINT_Y"),
+        (["centerLon", "centerLat"], "centerLon", "centerLat"),
+        # points are read as lon/lat, so these win over projected x/y
+        (["x", "y", "lon", "lat"], "lon", "lat"),
+        (["index", "country", "plate"], None, None),
+    ],
+)
+def test_guess_column_mapping_finds_the_coordinate_columns(cols, x, y):
+    m = guess_column_mapping(cols)
+    assert (m.get("x"), m.get("y")) == (x, y)
+
+
+def test_guess_column_mapping_prefers_the_specific_class_columns():
+    m = guess_column_mapping(["ref_id", "map_area", "map_code", "ref_code"])
+    assert m["map"] == "map_code"
+    assert m["ref"] == "ref_code"
 
 
 def test_analysis_panel_is_component():
