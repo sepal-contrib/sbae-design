@@ -12,6 +12,8 @@ from component.scripts.accuracy import standardize_area, standardize_reference
 
 logger = logging.getLogger("sbae.analysis.service")
 
+_FILTER_COLUMN = "_filter"
+
 _STRATEGY_REGISTRY: Dict[AnalysisMethod, Type[AnalysisStrategy]] = {
     AnalysisMethod.STRATIFIED_ESTIMATION: StratifiedEstimationStrategy,
 }
@@ -42,6 +44,14 @@ class AnalysisService:
             else pd.DataFrame()
         )
 
+        # The filter lists the values of the loaded file, but standardizing or
+        # sampling the raster can replace the column they came from.
+        filter_spec = app_state.analysis_filter.value
+        loaded = app_state.analysis_reference_df.value
+        if filter_spec and not ref.empty and filter_spec.get("column") in loaded:
+            ref[_FILTER_COLUMN] = loaded[filter_spec["column"]]
+            filter_spec = {**filter_spec, "column": _FILTER_COLUMN}
+
         if app_state.analysis_area_source.value == "upload":
             raw_area = app_state.analysis_area_df.value
             area = (
@@ -64,7 +74,7 @@ class AnalysisService:
             area_data=area,
             confidence_level=float(app_state.analysis_confidence_level.value),
             column_mapping=mapping,
-            filter_spec=app_state.analysis_filter.value,
+            filter_spec=filter_spec,
             area_unit=app_state.analysis_area_unit.value,
             class_names=app_state.get_class_lookup(),
         )

@@ -62,3 +62,33 @@ def test_create_inputs_map_source_uses_the_derived_tables():
     inputs = AnalysisService.create_inputs_from_state(st)
     assert list(inputs.area_data["map_area"]) == [100.0, 50.0]
     assert list(inputs.reference_df["map_code"]) == [1, 2]
+
+
+def test_mapped_column_is_used_when_the_file_also_has_map_code():
+    st = _fake_state()
+    expected = AnalysisService.analyze_from_state(st)
+    st.analysis_reference_df = _R(st.analysis_reference_df.value.assign(map_code=9))
+
+    res = AnalysisService.analyze_from_state(st)
+
+    assert res.success is True, res.error_message
+    pd.testing.assert_frame_equal(res.confusion_matrix, expected.confusion_matrix)
+
+
+def test_filter_reads_the_column_as_loaded():
+    """The filter offers the file's own values, whatever role a column has."""
+    st = _fake_state()
+    ref = st.analysis_reference_df.value
+    st.analysis_reference_df = _R(ref.assign(map_code=[7, 8] * 50))
+
+    # shadowed by the mapped class column
+    st.analysis_filter = _R({"column": "map_code", "include_values": ["7"]})
+    res = AnalysisService.analyze_from_state(st)
+    assert res.success is True, res.error_message
+    assert res.confusion_matrix.to_numpy().sum() == 50
+
+    # mapped to a role itself
+    st.analysis_filter = _R({"column": "refc", "include_values": ["1"]})
+    res = AnalysisService.analyze_from_state(st)
+    assert res.success is True, res.error_message
+    assert res.ref_legend == [1]

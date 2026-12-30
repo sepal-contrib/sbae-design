@@ -1,8 +1,11 @@
 """UI-widget tests for the analysis tab: current-table card and download menu."""
 
+import time
+
 import ipyvuetify as v
 import numpy as np
 import pandas as pd
+import pytest
 import rasterio
 import solara
 from rasterio.transform import from_origin
@@ -615,3 +618,43 @@ def test_run_calculation_reports_stratum_emptied_by_filter():
 
     assert st.analysis_results.value is None
     assert any("after the filter" in e for e in st.error_messages.value)
+
+
+@pytest.mark.parametrize(
+    ("source", "map_codes"), [("design", [1, 2]), ("upload", [1, 2]), ("map", [9, 9])]
+)
+def test_reference_points_use_the_mapped_class_columns(monkeypatch, source, map_codes):
+    """The "map" source is the exception: its map_code is sampled from the raster."""
+    st = AppState()
+    monkeypatch.setattr(analysis_tab, "app_state", st)
+    st.analysis_reference_df.value = pd.DataFrame(
+        {
+            "lon": [0.5, 2.5],
+            "lat": [3.5, 0.5],
+            "map_code": [9, 9],
+            "mapc": [1, 2],
+            "ref_code": [8, 8],
+            "refc": [1, 1],
+        }
+    )
+    st.analysis_column_mapping.value = {
+        "map": "mapc",
+        "ref": "refc",
+        "x": "lon",
+        "y": "lat",
+    }
+    st.analysis_area_source.value = source
+    drawn = []
+
+    class _Map(_FakeSbaeMap):
+        async def add_reference_points(self, points_df, **kwargs):
+            drawn.append(points_df)
+
+    _, rc = solara.render(AnalysisPanel(sbae_map=_Map()), handle_error=False)
+    deadline = time.monotonic() + 10
+    while not drawn and time.monotonic() < deadline:
+        time.sleep(0.02)
+    rc.close()
+
+    assert drawn[0]["map_code"].tolist() == map_codes
+    assert drawn[0]["ref_code"].tolist() == [1, 1]

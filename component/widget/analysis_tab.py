@@ -1,6 +1,7 @@
 """Accuracy-assessment analysis UI: upload -> mapping -> compute -> results."""
 
 import logging
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -73,26 +74,57 @@ def load_example_analysis_data(state) -> None:
     state.set_analysis_results(None)  # explicit Calculate reveals the result
 
 
+# Tried in order, so the most specific come first. Points are read as lon/lat,
+# so those names also come before x/y, which may be projected.
 _ROLE_HINTS = {
-    "map": ("map", "predicted", "class_map", "mapclass", "map_code", "pred"),
-    "ref": ("ref", "reference", "validated", "truth", "ref_code", "actual"),
-    "x": ("x", "long", "lon", "location_x", "xcoord"),
-    "y": ("y", "lat", "location_y", "ycoord"),
+    "map": (
+        "map_code",
+        "map_class",
+        "mapclass",
+        "class_map",
+        "predicted",
+        "map",
+        "pred",
+    ),
+    "ref": ("ref_code", "reference", "ref", "validated", "truth", "actual"),
+    "x": ("longitude", "lon", "long", "xcoord", "x"),
+    "y": ("latitude", "lat", "ycoord", "y"),
     "sample_area": ("area", "plot_size", "weight"),
 }
+# Too short to search inside a word: "index", "country", "analysis_duration".
+_WHOLE_WORD_HINTS = {"lon", "long", "lat", "x", "y"}
+_HEADER_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
+
+
+def _matches_hint(column: str, hint: str) -> bool:
+    if hint in _WHOLE_WORD_HINTS:
+        return hint in (word.lower() for word in _HEADER_WORD.findall(column))
+    return hint in column.lower()
 
 
 def guess_column_mapping(columns: list) -> dict:
     """Best-effort default mapping from CSV header names."""
     mapping = {}
-    lowered = {c.lower(): c for c in columns}
     for role, hints in _ROLE_HINTS.items():
         for hint in hints:
-            match = next((orig for low, orig in lowered.items() if hint in low), None)
+            match = next((c for c in columns if _matches_hint(c, hint)), None)
             if match:
                 mapping[role] = match
                 break
     return mapping
+
+
+def reference_class_columns(state) -> dict:
+    """The columns holding each point's map_code and ref_code, for the map layer.
+
+    The "map" source samples its own ``map_code``; the others read the mapped one.
+    """
+    mapping = state.analysis_column_mapping.value or {}
+    sampled = state.analysis_area_source.value == "map"
+    return {
+        "map_code": "map_code" if sampled else mapping.get("map") or "map_code",
+        "ref_code": mapping.get("ref") or "ref_code",
+    }
 
 
 def derive_map_source(state, sbae_map=None):
@@ -358,13 +390,9 @@ def AnalysisPanel(sbae_map=None, theme_state=None):
         # when actually known: the map class is absent until the classification
         # raster is sampled (Calculate), so omitting it leaves the points neutral
         # rather than falsely "incorrect" against a placeholder.
-        if "map_code" in df.columns:
-            data["map_code"] = df["map_code"]
-        ref_col = mapping.get("ref")
-        if "ref_code" in df.columns:
-            data["ref_code"] = df["ref_code"]
-        elif ref_col and ref_col in df.columns:
-            data["ref_code"] = df[ref_col]
+        for name, column in reference_class_columns(app_state).items():
+            if column in df.columns:
+                data[name] = df[column]
         points = pd.DataFrame(data)
         await sbae_map.add_reference_points(points)
         return len(points)
@@ -377,6 +405,7 @@ def AnalysisPanel(sbae_map=None, theme_state=None):
             app_state.analysis_reference_used,
             _mapping_now.get("x"),
             _mapping_now.get("y"),
+            *reference_class_columns(app_state).values(),
         ],
     )
 
